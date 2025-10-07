@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Roleta (offline / online)</title>
+<style>
+:root{--size:86vw;--accent:#1f6feb;--accent-2:#ffde59}
+html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif;background:#0b1020;color:#e6f0ff}
+.centered{display:flex;align-items:center;justify-content:center;height:100vh;width:100%}
+.loginCard{width:94%;max-width:420px;padding:20px;border-radius:12px;background:linear-gradient(180deg,#1a4fe0,#133b9f);box-shadow:0 10px 30px rgba(0,0,0,.6);color:#fff}
+.loginCard h2{text-align:center;margin:6px 0 14px}
+.formRow{display:flex;flex-direction:column;gap:10px}
+.formRow input{padding:10px;border-radius:8px;border:0;font-size:16px}
+.formRow button{padding:10px;border-radius:8px;border:0;background:var(--accent);color:#fff;font-weight:700;cursor:pointer}
+#gameView{display:none;flex-direction:column;align-items:center;padding:12px}
+.wheelWrap{width:var(--size);max-width:520px;aspect-ratio:1/1;position:relative}
+canvas#wheel{width:100%;height:100%;border-radius:50%;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+.pointer{position:absolute;left:50%;top:6px;transform:translateX(-50%);width:0;height:0;border-left:18px solid transparent;border-right:18px solid transparent;border-bottom:28px solid var(--accent-2);filter:drop-shadow(0 4px 8px rgba(0,0,0,.4))}
+.controls{display:flex;flex-direction:column;gap:8px;align-items:center}
+#spinBtn{background:var(--accent);border:0;padding:10px 16px;border-radius:8px;color:white;cursor:pointer;font-weight:700}
+#finalizeBtn{background:#ffde59;border:0;padding:10px 12px;border-radius:8px;color:#000;cursor:pointer;font-weight:700;display:none}
+.used-list{width:100%;max-width:360px;min-height:80px;padding:12px;border-radius:8px;background:rgba(255,255,255,0.03);overflow:auto}
+.modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.65);z-index:60}
+.card{width:min(760px,94%);background:#071221;padding:18px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.8);color:#e6fbff}
+.question{font-size:18px;margin-bottom:12px}
+.options{display:flex;flex-direction:column;gap:8px}
+.opt{background:#072733;border:1px solid rgba(255,255,255,.03);padding:10px;border-radius:8px;cursor:pointer}
+.opt.disabled{opacity:.45;cursor:not-allowed}
+.correct{background:linear-gradient(90deg,#1f9d3a,#5ee3a1);color:#07280f}
+.wrong{background:linear-gradient(90deg,#a02b2b,#ff7b7b);color:#2b0000}
+.result{margin-top:12px;font-weight:700}
+.confetti{position:absolute;inset:0;pointer-events:none}
+.centerNotify{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(0.98);background:linear-gradient(90deg,#00ff7a,#baffc9);color:#00220a;padding:18px 22px;border-radius:12px;font-size:18px;font-weight:800;display:none;z-index:120;box-shadow:0 14px 40px rgba(0,0,0,.6);text-align:center}
+.centerNotify .emoji{font-size:36px;margin-bottom:6px;display:block}
+/* admin */
+#adminOverlay{display:none;position:fixed;inset:0;z-index:200;overflow:auto}
+#matrixCanvas{position:fixed;inset:0;z-index:201;background:#000}
+#adminPanel{position:relative;z-index:205;margin:24px auto;padding:16px;max-width:1100px;background:rgba(0,0,0,0.5);border:1px solid rgba(0,255,102,0.12);border-radius:8px;color:#00ff66;font-family:monospace}
+#adminHeader{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
+#adminHeader h2{margin:0;color:#00ff66}
+#adminControls button{background:#00ff66;border:0;padding:8px;border-radius:6px;font-weight:700;cursor:pointer;margin-left:8px}
+#adminTable{width:100%;border-collapse:collapse}
+#adminTable th,#adminTable td{padding:8px;border:1px solid rgba(0,255,102,0.12);text-align:center;color:#b7ffc8}
+.status-online{color:#00ff66;font-weight:700}
+.status-offline{color:#ff6b6b;font-weight:700}
+.status-finished{color:#ffd24d;font-weight:700}
+.delivered-yes{color:#00b894;font-weight:700}
+.delivered-no{color:#ffd24d;font-weight:700}
+@media (max-width:720px){ :root{--size:92vw} .loginCard{max-width:94%} }
+</style>
+</head>
+<body>
+
+<!-- Login -->
+<div id="loginView" class="centered" aria-hidden="false">
+  <div class="loginCard" role="dialog" aria-modal="true">
+    <h2>Entrar</h2>
+    <div class="formRow">
+      <input id="inpName" placeholder="Nome completo (use o nome real)" autocomplete="name" />
+      <input id="inpSerieTurma" placeholder="Série/Turma (ex: 2D)" />
+      <input id="inpTurno" placeholder="Turno (vespertino / manhã)" />
+      <div style="display:flex;gap:8px;align-items:center">
+        <button id="btnLogin">Entrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- admin password card -->
+<div id="adminPassCard" class="card" style="display:none;position:fixed;left:50%;top:40%;transform:translate(-50%,-40%);z-index:150;background:rgba(0,0,0,0.85);color:#00ff66;">
+  <div style="font-size:16px;margin-bottom:8px">Senha Administrativa</div>
+  <input id="inpAdminPass" type="password" placeholder="Senha" style="width:260px;padding:10px;border-radius:6px;border:0;background:#00130a;color:#b7ffc8" />
+  <div style="margin-top:10px"><button id="btnAdminPass" style="padding:10px 14px;background:#00ff66;border:0;border-radius:6px;cursor:pointer">Confirmar</button></div>
+</div>
+
+<!-- Game -->
+<div id="gameView" style="display:none;flex-direction:column;align-items:center;padding:12px">
+  <h2 style="margin:6px 0 4px">Roleta de Questões</h2>
+  <div class="wheelWrap">
+    <div class="pointer" title="Ponteiro"></div>
+    <canvas id="wheel" width="800" height="800" aria-label="Roleta de perguntas"></canvas>
+    <div class="confetti" id="confetti"></div>
+  </div>
+
+  <div class="controls">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center">
+      <button id="spinBtn">Girar roleta</button>
+      <button id="finalizeBtn">Finalizar</button>
+      <div class="small">Perguntas restantes: <span id="remaining">10</span></div>
+    </div>
+    <div class="used-list" id="usedList"><strong>Perguntas já feitas:</strong><div id="usedItems" style="margin-top:8px"></div></div>
+  </div>
+</div>
+
+<!-- modal pergunta -->
+<div id="modal" class="modal" aria-hidden="true">
+  <div class="card" role="dialog" aria-modal="true">
+    <div class="question" id="qText"></div>
+    <div class="options" id="opts"></div>
+    <div class="result" id="result"></div>
+  </div>
+</div>
+
+<!-- center notification -->
+<div id="centerNotify" class="centerNotify" role="alert" aria-live="assertive">
+  <div class="emoji">🎆 👏</div>
+  <div id="centerMsg"></div>
+</div>
+
+<!-- admin overlay -->
+<div id="adminOverlay" aria-hidden="true">
+  <canvas id="matrixCanvas"></canvas>
+  <div id="adminPanel">
+    <div id="adminHeader">
+      <h2>Painel do Administrador</h2>
+      <div id="adminControls">
+        <button id="btnRefreshAdmin">Atualizar</button>
+        <button id="btnCloseAdmin">Fechar</button>
+        <button id="btnClearData">Limpar dados</button>
+      </div>
+    </div>
+    <div style="overflow:auto">
+      <table id="adminTable">
+        <thead><tr><th>Nome</th><th>Série/Turma</th><th>Turno</th><th>Status</th><th>Acertos</th><th>Erros</th><th>Prêmio</th></tr></thead>
+        <tbody id="adminBody"></tbody>
+      </table>
+    </div>
+    <div id="adminNotif" style="margin-top:12px;font-weight:800;color:#bfffb2"></div>
+  </div>
+</div>
+
+<!-- sounds -->
+<audio id="spinSound" src="https://actions.google.com/sounds/v1/foley/clicky_spin.ogg"></audio>
+<audio id="correctSound" src="https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg"></audio>
+<audio id="wrongSound" src="https://actions.google.com/sounds/v1/cartoon/cartoon_boing.ogg"></audio>
+
+<!-- Firebase (optional) -->
+<!--
+  PARA ATIVAR O MODO ONLINE:
+  1) Crie um projeto em https://console.firebase.google.com/
+  2) Adicione um app web e copie o objeto firebaseConfig
+  3) Cole-o abaixo (substitua o placeholder)
+  4) Salve o arquivo e abra - ele usará Firebase Realtime Database
+-->
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+
+<script>
+/* ======== CONFIG ========
+If you want online realtime syncing, paste your Firebase config object here.
+Leave as null or {} to run in offline/local mode (localStorage).
+Example structure:
+const firebaseConfig = {
+  apiKey: "...",
+  authDomain: "...",
+  databaseURL: "https://<project>.firebaseio.com",
+  projectId: "...",
+  storageBucket: "...",
+  messagingSenderId: "...",
+  appId: "..."
+};
+*/
+const firebaseConfig = null; // <-- replace null with your config object to enable online mode
+
+/* ======== Questions ======== */
+const QUESTIONS = [
+  {q:'Onde nasceu Chimamanda Ngozi Adichie?', opts:['Gana','Nigéria','África do Sul','Estados Unidos'], a:1},
+  {q:'Qual é a nacionalidade dela?', opts:['Nigeriana','Queniana','Inglesa','Americana'], a:0},
+  {q:'Em que ano Chimamanda nasceu?', opts:['1965','1977','1985','1990'], a:1},
+  {q:'Qual escritor morou na casa onde ela cresceu?', opts:['Wole Soyinka','Chinua Achebe','Nelson Mandela','Ngugi wa Thiong\'o'], a:1},
+  {q:'O pai de Chimamanda era professor de qual área?', opts:['História','Estatística','Medicina','Filosofia'], a:1},
+  {q:'Onde defendeu seu mestrado em escrita criativa?', opts:['Yale','Oxford','Johns Hopkins','Harvard'], a:2},
+  {q:'Quantos irmãos Chimamanda tem?', opts:['2','4','5','6'], a:3},
+  {q:'Em qual país ela estudou comunicação e ciências políticas?', opts:['Inglaterra','Estados Unidos','França','Canadá'], a:1},
+  {q:'Qual revista de estudantes ela editou na Nigéria?', opts:['African Voices','The Compass','Student World','Igbo Times'], a:1},
+  {q:'Qual universidade americana ela estudou primeiro ao se mudar?', opts:['Drexel University','Harvard','Yale','Princeton'], a:0}
+];
+
+/* ======== Storage keys ======== */
+const LS_KEY = 'roleta_dual_players_v1';
+const MSG_KEY = 'roleta_dual_msg_v1';
+
+/* ======== Elements ======== */
+const loginView = document.getElementById('loginView');
+const adminPassCard = document.getElementById('adminPassCard');
+const gameView = document.getElementById('gameView');
+const adminOverlay = document.getElementById('adminOverlay');
+const adminBody = document.getElementById('adminBody');
+const adminNotif = document.getElementById('adminNotif');
+
+const inpName = document.getElementById('inpName');
+const inpSerieTurma = document.getElementById('inpSerieTurma');
+const inpTurno = document.getElementById('inpTurno');
+const btnLogin = document.getElementById('btnLogin');
+
+const inpAdminPass = document.getElementById('inpAdminPass');
+const btnAdminPass = document.getElementById('btnAdminPass');
+
+const canvasWheel = document.getElementById('wheel');
+const ctx = canvasWheel.getContext('2d');
+const size = canvasWheel.width;
+const cx = size/2, cy = size/2, radius = size*0.45;
+
+const spinBtn = document.getElementById('spinBtn');
+const finalizeBtn = document.getElementById('finalizeBtn');
+const remainingEl = document.getElementById('remaining');
+const usedItems = document.getElementById('usedItems');
+
+const modal = document.getElementById('modal');
+const qText = document.getElementById('qText');
+const optsWrap = document.getElementById('opts');
+const resultEl = document.getElementById('result');
+const confettiWrap = document.getElementById('confetti');
+
+const centerNotify = document.getElementById('centerNotify');
+const centerMsg = document.getElementById('centerMsg');
+
+const btnRefreshAdmin = document.getElementById('btnRefreshAdmin');
+const btnCloseAdmin = document.getElementById('btnCloseAdmin');
+const btnClearData = document.getElementById('btnClearData');
+
+const spinSound = document.getElementById('spinSound');
+const correctSound = document.getElementById('correctSound');
+const wrongSound = document.getElementById('wrongSound');
+
+/* ======== App State ======== */
+let onlineMode = false;
+let fbApp = null;
+let fbDb = null;
+let fbPlayersRef = null;
+let fbMsgsRef = null;
+
+let players = {}; // id -> player
+let currentPlayer = null;
+let rotation = 0;
+const TOTAL = QUESTIONS.length;
+
+/* ======== Utils ======== */
+function uid(){ return 'p_'+Date.now()+'_'+Math.floor(Math.random()*9999); }
+function now(){ return Date.now(); }
+function sanitize(s){ return String(s||'').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+/* ======== Load/Save (localStorage) ======== */
+function loadPlayersLS(){ try{ return JSON.parse(localStorage.getItem(LS_KEY)) || {}; }catch(e){return {};}}
+function savePlayersLS(obj){ localStorage.setItem(LS_KEY, JSON.stringify(obj)); localStorage.setItem('roleta_dual_hb', Date.now().toString()); }
+
+/* ======== Firebase helpers (if enabled) ======== */
+function initFirebaseIfConfigured(){
+  if(!firebaseConfig) return false;
+  try{
+    // init compat SDK
+    fbApp = firebase.initializeApp(firebaseConfig);
+    fbDb = firebase.database();
+    fbPlayersRef = fbDb.ref('players');
+    fbMsgsRef = fbDb.ref('messages');
+    onlineMode = true;
+    // listen messages (admin notif)
+    fbMsgsRef.limitToLast(10).on('child_added', snapshot => {
+      const m = snapshot.val();
+      if(!m) return;
+      // show admin message if overlay open
+      if(adminOverlay.style.display === 'block') pushAdminMsgLocal(m.text);
+    });
+    // listen players updates (admin auto update)
+    fbPlayersRef.on('value', snap => {
+      const data = snap.val() || {};
+      players = data;
+      if(adminOverlay.style.display === 'block') renderAdminTable();
+      // if current player exists, merge updated data
+      if(currentPlayer && players[currentPlayer.id]){
+        currentPlayer = players[currentPlayer.id];
+        updateRemainingUI(); drawWheel();
+      }
+    });
+    return true;
+  }catch(e){
+    console.warn('Firebase init failed', e);
+    onlineMode = false;
+    return false;
+  }
+}
+
+/* ======== Draw wheel ======== */
+function drawWheel(){
+  ctx.clearRect(0,0,size,size);
+  const ang = (Math.PI*2)/TOTAL;
+  for(let i=0;i<TOTAL;i++){
+    const start = rotation + i*ang;
+    const end = start + ang;
+    const usedByPlayer = currentPlayer && currentPlayer.used && currentPlayer.used.indexOf(i)!==-1;
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.arc(cx,cy,radius,start,end,false); ctx.closePath();
+    ctx.fillStyle = usedByPlayer ? 'rgba(255,255,255,0.06)' : `hsl(${(i/TOTAL)*360} 70% 55%)`;
+    ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.arc(cx,cy,radius*0.65,start,end,false); ctx.closePath(); ctx.fillStyle='rgba(0,0,0,0.12)'; ctx.fill();
+    const mid = (start+end)/2;
+    const tx = cx + Math.cos(mid)*radius*0.78;
+    const ty = cy + Math.sin(mid)*radius*0.78;
+    ctx.fillStyle = usedByPlayer ? 'rgba(255,255,255,0.12)' : '#fff';
+    ctx.font = Math.floor(size*0.06)+'px sans-serif';
+    ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('?', tx, ty);
+  }
+  ctx.beginPath(); ctx.arc(cx,cy,radius*0.3,0,Math.PI*2); ctx.fillStyle='#081226'; ctx.fill();
+  ctx.fillStyle='var(--accent-2)'; ctx.font='20px sans-serif'; ctx.fillText('?', cx, cy);
+}
+drawWheel();
+
+/* ======== UI helpers ======== */
+function updateRemainingUI(){
+  const rem = TOTAL - (currentPlayer ? currentPlayer.used.length : 0);
+  remainingEl.textContent = rem;
+  usedItems.innerHTML = '';
+  if(currentPlayer && currentPlayer.used.length){
+    currentPlayer.used.forEach(idx=>{
+      const d = document.createElement('div'); d.textContent = `${idx+1}. ${QUESTIONS[idx].q}`; d.style.opacity=.8; d.style.fontSize='13px';
+      usedItems.appendChild(d);
+    });
+  }
+  // finalize button only visible/enabled if all questions answered
+  if(currentPlayer){
+    if(currentPlayer.used.length === TOTAL && !currentPlayer.finished){
+      finalizeBtn.style.display = 'inline-block';
+      finalizeBtn.disabled = false;
+    } else {
+      finalizeBtn.style.display = 'none';
+      finalizeBtn.disabled = true;
+    }
+  } else {
+    finalizeBtn.style.display = 'none';
+  }
+}
+
+/* ======== Spin logic (multi rotations) ======== */
+let spinning = false;
+function pickRandomAvailableIndex(){
+  if(!currentPlayer) return -1;
+  const avail = [];
+  for(let i=0;i<TOTAL;i++) if(currentPlayer.used.indexOf(i)===-1) avail.push(i);
+  if(avail.length===0) return -1;
+  return avail[Math.floor(Math.random()*avail.length)];
+}
+function spinOnce(){
+  if(spinning) return;
+  const target = pickRandomAvailableIndex();
+  if(target<0){ /* nothing left */ return; }
+  spinning = true; spinBtn.disabled=true;
+  try{ spinSound.currentTime=0; spinSound.play(); }catch(e){}
+  const ang = (Math.PI*2)/TOTAL;
+  const k = 6 + Math.floor(Math.random()*3);
+  const sectorCenter = target*ang + ang/2;
+  const desired = -Math.PI/2 - sectorCenter + k*(2*Math.PI);
+  const start = rotation;
+  const duration = 2800 + Math.random()*1200;
+  const t0 = performance.now();
+  function animate(t){
+    const elapsed = t - t0;
+    const p = Math.min(1, elapsed/duration);
+    const ease = 1 - Math.pow(1-p,3);
+    rotation = start + (desired - start)*ease;
+    drawWheel();
+    if(p<1) requestAnimationFrame(animate);
+    else { spinning=false; spinBtn.disabled=false; showQuestion(target); }
+  }
+  requestAnimationFrame(animate);
+}
+
+/* ======== Show question & answer handling ======== */
+function showQuestion(index){
+  if(currentPlayer.used.indexOf(index)===-1) currentPlayer.used.push(index);
+  updateRemainingUI(); drawWheel();
+  const qq = QUESTIONS[index];
+  qText.textContent = qq.q;
+  optsWrap.innerHTML = ''; resultEl.textContent = '';
+  qq.opts.forEach((opt,i)=>{
+    const b = document.createElement('div'); b.className='opt'; b.textContent = `${String.fromCharCode(65+i)}. ${opt}`;
+    b.addEventListener('click', ()=>{
+      if(b.classList.contains('disabled')) return;
+      document.querySelectorAll('.opt').forEach(x=>x.classList.add('disabled'));
+      if(i===qq.a){
+        b.classList.add('correct'); resultEl.innerHTML='Parabéns, você acertou!';
+        try{ correctSound.currentTime=0; correctSound.play(); }catch(e){}
+        currentPlayer.correct = (currentPlayer.correct||0) + 1;
+      } else {
+        b.classList.add('wrong'); resultEl.innerHTML='Infelizmente você errou.';
+        try{ wrongSound.currentTime=0; wrongSound.play(); }catch(e){}
+        currentPlayer.wrong = (currentPlayer.wrong||0) + 1;
+      }
+      currentPlayer.lastSeen = now();
+      // save (online or LS)
+      persistCurrentPlayer();
+      setTimeout(()=>{ modal.style.display='none'; drawWheel(); updateRemainingUI(); }, 900);
+    });
+    optsWrap.appendChild(b);
+  });
+  modal.style.display = 'flex';
+}
+
+/* ======== Persist current player (LS or Firebase) ======== */
+function persistCurrentPlayer(){
+  if(!currentPlayer) return;
+  players[currentPlayer.id] = currentPlayer;
+  if(onlineMode && fbPlayersRef){
+    // write to Firebase
+    fbPlayersRef.child(currentPlayer.id).set(currentPlayer).catch(()=> { /* ignore */ });
+  } else {
+    savePlayersLS(players);
+  }
+  // notify admin msg if just finished (but admin should also watch players list)
+  if(currentPlayer.finished){
+    notifyAdmin(`${currentPlayer.name} finalizou com ${currentPlayer.correct} acertos.`);
+  }
+}
+
+/* ======== Finalize by player (only after all answered) ======== */
+function finalizeGameByPlayer(){
+  if(!currentPlayer) return;
+  if(currentPlayer.used.length !== TOTAL){ alert('Responda todas as perguntas antes de finalizar.'); return; }
+  currentPlayer.finished = true;
+  currentPlayer.online = false;
+  currentPlayer.lastSeen = now();
+  players[currentPlayer.id] = currentPlayer;
+  // persist and notify
+  if(onlineMode && fbPlayersRef){
+    fbPlayersRef.child(currentPlayer.id).set(currentPlayer);
+    // message in firebase for admin notification
+    fbMsgsRef.push({
+      text: currentPlayer.correct >= 5 ? `${currentPlayer.name} acertou ${currentPlayer.correct} questões — PRÊMIO!` : `${currentPlayer.name} finalizou com ${currentPlayer.correct} acertos.`,
+      ts: now()
+    });
+  } else {
+    savePlayersLS(players);
+    localStorage.setItem(MSG_KEY, JSON.stringify({text: currentPlayer.correct >=5 ? `${currentPlayer.name} acertou ${currentPlayer.correct} questões — PRÊMIO!` : `${currentPlayer.name} finalizou com ${currentPlayer.correct} acertos.`, ts: now()}));
+    setTimeout(()=> localStorage.removeItem(MSG_KEY), 2500);
+  }
+  // player notification
+  if(currentPlayer.correct >= 5){
+    showCenterNotification(`🎆 👏 Parabéns ${currentPlayer.name}! Você acertou ${currentPlayer.correct} questões. Artur vai te chamar para retirar seu prêmio! 👏 🎆`);
+  } else {
+    showCenterNotification(`😭 Você acertou ${currentPlayer.correct} questões. Não foi desta vez.`);
+  }
+  renderAdminTable();
+}
+
+/* ======== Notify admin (local or firebase) ======== */
+function notifyAdmin(msg){
+  if(onlineMode && fbMsgsRef){
+    fbMsgsRef.push({text: msg, ts: now()});
+  } else {
+    localStorage.setItem(MSG_KEY, JSON.stringify({text: msg, ts: now()}));
+    setTimeout(()=> localStorage.removeItem(MSG_KEY), 2500);
+  }
+}
+
+/* ======== Admin rendering & prize control ======== */
+function renderAdminTable(){
+  adminBody.innerHTML = '';
+  // load map (from firebase data already in players, or localStorage)
+  if(!onlineMode){
+    players = loadPlayersLS();
+  }
+  Object.keys(players).forEach(id=>{
+    const p = players[id];
+    const isOnline = (now() - (p.lastSeen||0) < 8000) && !p.finished;
+    const statusHTML = p.finished ? '<span class="status-finished">Concluído</span>' : (isOnline ? '<span class="status-online">Online</span>' : '<span class="status-offline">Offline</span>');
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${sanitize(p.name)}</td><td>${sanitize(p.serieTurma)}</td><td>${sanitize(p.turno)}</td><td>${statusHTML}</td><td>${p.correct||0}</td><td>${p.wrong||0}</td><td id="prize_${id}"></td>`;
+    adminBody.appendChild(tr);
+    const prizeCell = document.getElementById(`prize_${id}`);
+    if(p.correct >= 5 && p.finished){
+      if(p.prizeDelivered){
+        prizeCell.innerHTML = `<button data-id="${id}" class="deliveredBtn">Entregue ✅</button>`;
+        prizeCell.querySelector('button').classList.add('delivered-yes');
+      } else {
+        prizeCell.innerHTML = `<button data-id="${id}" class="deliverBtn">Marcar entregue</button>`;
+      }
+    } else {
+      prizeCell.textContent = '-';
+    }
+  });
+  // attach handlers
+  document.querySelectorAll('.deliverBtn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const id = btn.getAttribute('data-id');
+      if(!players[id]) return;
+      players[id].prizeDelivered = true;
+      if(onlineMode && fbPlayersRef) fbPlayersRef.child(id).update({prizeDelivered:true});
+      else savePlayersLS(players);
+      renderAdminTable();
+    });
+  });
+  document.querySelectorAll('.deliveredBtn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const id = btn.getAttribute('data-id');
+      if(!players[id]) return;
+      players[id].prizeDelivered = false;
+      if(onlineMode && fbPlayersRef) fbPlayersRef.child(id).update({prizeDelivered:false});
+      else savePlayersLS(players);
+      renderAdminTable();
+    });
+  });
+}
+
+/* ======== Listen for messages (LS method) ======== */
+window.addEventListener('storage', (e)=>{
+  if(e.key === 'roleta_dual_hb' || e.key === LS_KEY){
+    if(adminOverlay.style.display === 'block') renderAdminTable();
+    // if current player changed elsewhere, merge
+    if(currentPlayer){
+      const map = loadPlayersLS();
+      if(map[currentPlayer.id]) { currentPlayer = map[currentPlayer.id]; updateRemainingUI(); drawWheel(); }
+    }
+  }
+  if(e.key === MSG_KEY && adminOverlay.style.display === 'block'){
+    try{ const m = JSON.parse(e.newValue); if(m && m.text) pushAdminMsgLocal(m.text); }catch(e){}
+  }
+});
+
+/* ======== Admin message UI ======== */
+function pushAdminMsgLocal(msg){
+  adminNotif.textContent = msg;
+  adminNotif.style.opacity = '1';
+  setTimeout(()=> adminNotif.style.opacity = '0.9', 10);
+  setTimeout(()=> adminNotif.style.opacity = '0.6', 4000);
+}
+
+/* ======== Login flow ======== */
+btnLogin.addEventListener('click', ()=>{
+  const name = inpName.value.trim();
+  const serie = inpSerieTurma.value.trim();
+  const turno = inpTurno.value.trim().toLowerCase();
+  if(!name || !serie || !turno){ alert('Preencha todos os campos!'); return; }
+  // admin credentials (username must be exactly)
+  if(name.toLowerCase() === 'artur3628' && serie.replace(/\s+/g,'').toLowerCase()==='2d' && turno === 'vespertino'){
+    adminPassCard.style.display = 'block';
+    inpAdminPass.focus();
+    return;
+  }
+  // normal player
+  const id = uid();
+  currentPlayer = { id, name, serieTurma: serie, turno, used:[], correct:0, wrong:0, finished:false, online:true, lastSeen: now(), prizeDelivered:false };
+  players[id] = currentPlayer;
+  if(onlineMode && fbPlayersRef) fbPlayersRef.child(id).set(currentPlayer);
+  else savePlayersLS(players);
+  loginView.style.display = 'none';
+  gameView.style.display = 'flex';
+  drawWheel(); updateRemainingUI();
+});
+
+/* ======== Admin pass confirm (hacker card) ======== */
+btnAdminPass.addEventListener('click', ()=>{
+  const pass = inpAdminPass.value || '';
+  if(pass !== '1407213@'){ alert('Senha incorreta'); return; }
+  adminPassCard.style.display = 'none';
+  loginView.style.display = 'none';
+  openAdminOverlay();
+});
+inpAdminPass.addEventListener('keydown', (e)=>{ if(e.key==='Enter') btnAdminPass.click(); });
+
+/* ======== Open admin panel ======== */
+function openAdminOverlay(){
+  // init firebase listeners if not already
+  if(firebaseConfig && !onlineMode) initFirebaseIfConfigured();
+  // ensure players loaded
+  if(!onlineMode) players = loadPlayersLS();
+  renderAdminTable();
+  adminOverlay.style.display = 'block';
+  adminOverlay.setAttribute('aria-hidden','false');
+  startMatrix();
+}
+
+/* ======== Admin controls ======== */
+btnRefreshAdmin.addEventListener('click', ()=>{ if(onlineMode){ /* firebase data already live */ } else players = loadPlayersLS(); renderAdminTable(); pushAdminMsgLocal('Lista atualizada'); });
+btnCloseAdmin.addEventListener('click', ()=>{ adminOverlay.style.display = 'none'; adminOverlay.setAttribute('aria-hidden','true'); });
+btnClearData.addEventListener('click', ()=>{ if(confirm('Limpar todos os dados?')){ players = {}; if(onlineMode && fbPlayersRef) fbPlayersRef.remove(); else savePlayersLS(players); renderAdminTable(); alert('Dados limpos'); } });
+
+/* ======== Finalize button (player) ======== */
+finalizeBtn.addEventListener('click', finalizeGameByPlayer);
+
+/* ======== Spin control ======== */
+spinBtn.addEventListener('click', spinOnce);
+
+/* ======== Center notification ======== */
+function showCenterNotification(msg){
+  centerMsg.textContent = msg;
+  centerNotify.style.display = 'block';
+  centerNotify.style.opacity = '1';
+  setTimeout(()=>{ centerNotify.style.opacity = '0'; setTimeout(()=> centerNotify.style.display='none',400); }, 4200);
+}
+
+/* ======== Matrix background (admin) ======== */
+let matrixInterval = null;
+const matrixCanvas = document.getElementById('matrixCanvas');
+function startMatrix(){
+  const canvas = matrixCanvas; const ctxm = canvas.getContext('2d');
+  let fontSize = 16; let cols = 0; let drops = [];
+  function resize(){ canvas.width = window.innerWidth; canvas.height = window.innerHeight; cols = Math.floor(canvas.width / fontSize)+1; drops = Array(cols).fill(1); }
+  resize(); window.addEventListener('resize', resize);
+  const letters = 'abcdefghijklmnopqrstuvwxyz0123456789@#$%&*ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  if(matrixInterval) clearInterval(matrixInterval);
+  matrixInterval = setInterval(()=> {
+    ctxm.fillStyle = 'rgba(0,0,0,0.08)'; ctxm.fillRect(0,0,canvas.width,canvas.height);
+    ctxm.fillStyle = '#00ff66'; ctxm.font = fontSize + 'px monospace';
+    for(let i=0;i<drops.length;i++){
+      const text = letters.charAt(Math.floor(Math.random()*letters.length));
+      ctxm.fillText(text, i*fontSize, drops[i]*fontSize);
+      if(drops[i]*fontSize > canvas.height && Math.random() > 0.975) drops[i] = 0;
+      drops[i]++;
+    }
+  }, 50);
+}
+
+/* ======== Init ======== */
+// initialize firebase if config provided
+if(firebaseConfig){
+  const ok = initFirebaseIfConfigured();
+  if(ok) console.log('Firebase enabled (online mode)');
+  else console.warn('Firebase init failed — falling back to localStorage');
+} else {
+  console.log('Firebase config not provided — running offline/local mode');
+}
+// load LS players into players map (if any)
+if(!onlineMode) players = loadPlayersLS();
+drawWheel();
+updateRemainingUI();
+
+// lightweight heartbeat to update own lastSeen
+setInterval(()=>{
+  if(currentPlayer && !currentPlayer.finished){
+    currentPlayer.lastSeen = now();
+    if(onlineMode && fbPlayersRef) fbPlayersRef.child(currentPlayer.id).update({lastSeen: currentPlayer.lastSeen});
+    else savePlayersLS(players);
+  }
+  // admin table refresh periodically when open, but refresh button also present
+  if(adminOverlay.style.display === 'block') renderAdminTable();
+}, 3000);
+
+// listen for firebase messages (if online)
+if(onlineMode && fbMsgsRef){
+  fbMsgsRef.limitToLast(10).on('child_added', snap => {
+    const m = snap.val();
+    if(m && m.text) {
+      if(adminOverlay.style.display === 'block') pushAdminMsgLocal(m.text);
+    }
+  });
+}
+
+// listen for LS messages for admin notifications
+window.addEventListener('storage', (e) => {
+  if(e.key === MSG_KEY && adminOverlay.style.display === 'block'){
+    try{ const m = JSON.parse(e.newValue); if(m && m.text) pushAdminMsgLocal(m.text); }catch(e){}
+  }
+});
+</script>
+</body>
+</html>
+
+
+
